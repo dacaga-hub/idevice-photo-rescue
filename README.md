@@ -1,11 +1,13 @@
 # idevice-photo-rescue
 
 Extract the **synced photo library** from an old Apple iPod Touch to your PC —
-no paid tools, no shady downloads — using the official
-[`pymobiledevice3`](https://github.com/doronz88/pymobiledevice3) CLI.
+no paid tools, no shady downloads — using the open-source
+[`pymobiledevice3`](https://github.com/doronz88/pymobiledevice3) library.
 
 > **Status: pilot.** Tested and working on an **iPod Touch 3G running iOS 5.1.1**,
-> from which 2880 photos were recovered. This documents what actually worked.
+> from which 2880 photos were recovered with the manual commands below.
+> The `photo_rescue` tool automates that method; it is covered by tests against a
+> simulated device but **has not yet been run against a real one**.
 > The goal is to extend it to other Apple devices over time.
 
 ---
@@ -20,9 +22,55 @@ scope for this pilot.)
 
 ---
 
-## What worked (the method)
+## Using the tool
 
-With the iPod connected over USB, **unlocked**, on the home screen, and the
+With the [requirements](#requirements) installed, the device connected over USB
+and **unlocked**, and the virtual environment active:
+
+```bash
+# 1. See what is on the device (copies nothing)
+python -m photo_rescue scan
+
+# 2. Copy it. If it gets interrupted, run the same command again to continue
+python -m photo_rescue pull out/rescue
+
+# 3. Check the copy (the device is no longer needed)
+python -m photo_rescue verify out/rescue
+
+# 4. Optional: a second copy sorted by date, without exact duplicates
+python -m photo_rescue organize out/rescue out/organized --dry-run
+python -m photo_rescue organize out/rescue out/organized
+```
+
+- **`pull`** never writes to the device. It saves `rescue-manifest.json` next to
+  the photos, with the path, size and SHA-256 of each file. A file only counts as
+  copied if its size matches what the device reported.
+- **`verify`** re-reads every file and fails if any is missing, was altered, was
+  never copied, or if part of the device could not be read. It needs the manifest,
+  so it does not work on copies made with the manual commands.
+- **`organize`** works on any folder of photos, including manual copies, and leaves
+  the original untouched. Photos go to `YYYY/YYYY-MM/` by EXIF date, or to `undated/`
+  if they have none (always the case for videos and HEIC). `organize-report.csv`
+  lists where each file went and which ones were duplicates.
+
+All commands exit with 0 if everything is fine, 1 if something is missing or
+wrong, and 2 if they could not run.
+
+### Locations (profiles)
+
+| Profile | Path | Tested on |
+|---|---|---|
+| `synced` | `/PhotoData/Sync` | iPod Touch 3G, iOS 5.1.1 (manual commands) |
+| `camera` | `/DCIM` | not tested |
+
+All are read by default; use `--profile synced` to pick one. To support another
+location, add an entry to `photo_rescue/profiles.py`.
+
+---
+
+## The manual method
+
+These are the original commands, with no tool involved. With the iPod connected over USB, **unlocked**, on the home screen, and the
 virtual environment active:
 
 ```bash
@@ -42,7 +90,7 @@ python -m pymobiledevice3 afc pull /PhotoData/Sync ./out/photos -i
 `pull` **only copies**; it never deletes or modifies anything on the device.
 The commands that write to the iPod are separate and explicit (`rm`, `push`).
 
-### Verify the copy
+### Verify a manual copy
 
 ```bash
 # How many JPGs were copied?
@@ -110,20 +158,36 @@ iTunes installed, on reconnect it picks up the Apple driver and moves to
 - **The CLI avoids the async mess.** `pymobiledevice3` v11 uses an async API
   (`create_using_usbmux` is a coroutine); calling it as a sync function fails
   with `coroutine ... was never awaited`. The CLI wraps all of that — for a
-  one-off rescue, it's the simplest, most reliable route.
+  one-off rescue by hand, it's the simplest, most reliable route. (`photo_rescue` uses the async API
+  because resuming and verifying need per-file control.)
 - **No paid software or jailbreak needed.** Just the right driver and AFC.
 
 ---
 
 ## Notes
 
-- **Quality:** it's whatever iTunes put on the device when syncing (here,
-  1152×768). There's no higher-resolution original inside the iPod; for that
+- **Quality:** it's whatever iTunes put on the device when syncing (here, mostly
+  1024×768, with others such as 1152×768 and 1366×768). There's no higher-resolution original inside the iPod; for that
   you'd need the computer it was originally synced from.
-- **Dates:** `IMG_XXXX.JPG` filenames don't guarantee chronological order, and
-  EXIF may be missing. Sorting by real date, if wanted, is a separate step.
+- **Dates:** `IMG_XXXX.JPG` filenames don't guarantee chronological order, but
+  2828 of the 2880 photos kept an EXIF date, which is what `organize` uses.
+- **Duplicates:** 92 of the 2880 files were exact copies of another one.
 - **Privacy:** `out/` is in `.gitignore`. Don't push recovered photos to a
-  public repository.
+  public repository. The manifest contains the device's unique ID (UDID), so
+  don't publish it either.
+- **License:** this project is MIT. `pymobiledevice3` is GPL-3.0-or-later, so
+  distributing a bundle that includes both (such as an `.exe`) would likely have
+  to comply with the GPL.
+
+---
+
+## Tests
+
+No device needed:
+
+```bash
+python -m unittest
+```
 
 ---
 
@@ -132,7 +196,15 @@ iTunes installed, on reconnect it picks up the Apple driver and moves to
 ```
 idevice-photo-rescue/
 ├── README.md          # this file: the real story + the commands
-├── requirements.txt   # pymobiledevice3
+├── requirements.txt   # pinned dependencies
+├── photo_rescue/
+│   ├── cli.py         # scan, pull, verify, organize
+│   ├── profiles.py    # where photos live on a device
+│   ├── device.py      # connection and listing (read-only)
+│   ├── rescue.py      # copy, resume and verify
+│   ├── manifest.py    # record of what was found and copied
+│   └── organize.py    # sort by date, skip duplicates
+├── tests/             # run against a simulated device
 ├── .gitignore         # ignores out/, .venv/, etc.
 └── .vscode/           # recommended extensions
 ```
