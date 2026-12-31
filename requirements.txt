@@ -1,3 +1,2 @@
-pymobiledevice3
-Pillow
-numpy
+pymobiledevice3==11.17.0
+Pillow==12.3.0
